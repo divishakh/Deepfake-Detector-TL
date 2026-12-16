@@ -61,3 +61,53 @@ AI-generated faces and deepfake videos are everywhere today. In this project, yo
 - [ ]  End-to-end face-extraction + Real/Fake classification pipeline (image + short video)
 - [ ]  Deployed Streamlit / HuggingFace Spaces web app
 - [ ]  GitHub repo with accuracy notes + 2-minute demo video
+
+---
+
+## Contributor: Divisha (@divishakh)
+
+## Proposed Methodology
+
+### Overall Pipeline
+
+Input Video/Image → Frame Extraction → Face Detection → Face Cropping → Pre-trained Classifier → Real/Fake Score
+
+### Week 1: Foundations and Face Extraction
+
+**1. Environment setup**
+- Python and Google Colab, with OpenCV, PyTorch, NumPy and MediaPipe.
+- Project structure: `notebooks/`, `src/`, `data/sample/`, `outputs/`.
+
+**2. Image processing (OpenCV)**
+- Load an image and display it with its dimensions (height, width, channels).
+- Convert between BGR and RGB, since OpenCV loads BGR while MediaPipe and matplotlib expect RGB.
+- Resize and crop images.
+- Convert an image to a PyTorch tensor (HWC → CHW, scaled to 0-1) to understand how images are represented as tensors.
+
+**3. Video processing (OpenCV)**
+- Load a sample video with `cv2.VideoCapture` and read its FPS.
+- Extract frames at a fixed interval (one frame per second) and display selected frames.
+- Save the extracted frames in a separate directory.
+
+**4. Face detection and cropping (MediaPipe)**
+- Detect faces in each extracted frame.
+- Convert MediaPipe's relative bounding boxes to pixel coordinates and draw them on the frame.
+- Crop each face with a small margin and save it separately.
+- Handle edge cases: no face detected (skip the frame), multiple faces, and faces near the frame edge.
+- Test on multiple images and videos.
+
+**Expected output:** a working pipeline that turns an input video into saved face images.
+
+### Concepts Studied
+- Images as pixel arrays and tensors.
+- CNNs: learned filters that extract features for image classification.
+- Vision Transformers: split an image into patches and use attention across them.
+- Pre-trained models: reuse features learned on large datasets instead of training from scratch.
+
+### Upcoming Weeks (Plan)
+- **Week 2:** run a pre-trained HuggingFace deepfake classifier on cropped faces and build a Streamlit image demo.
+- **Week 3:** extend to video by sampling N frames, aggregating scores over time, and evaluating on a small benchmark with a confusion matrix.
+- **Week 4:** deploy the app to HuggingFace Spaces or Streamlit Cloud and record a demo.
+
+### Tech Stack
+Python, OpenCV, MediaPipe, PyTorch, NumPy, HuggingFace Transformers, Streamlit
