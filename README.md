@@ -64,50 +64,82 @@ AI-generated faces and deepfake videos are everywhere today. In this project, yo
 
 ---
 
+
+---
+
 ## Contributor: Divisha (@divishakh)
 
 ## Proposed Methodology
 
-### Overall Pipeline
+### 1. Objective
+Build a reproducible pipeline that takes an image or short video, extracts and crops faces, and classifies each face as **Real or AI-Manipulated** with a confidence score. Week 1 builds the data-preparation half of this pipeline (frames to faces); later weeks add the classifier, the web app and the evaluation.
 
-Input Video/Image → Frame Extraction → Face Detection → Face Cropping → Pre-trained Classifier → Real/Fake Score
+### 2. Pipeline Overview
 
-### Week 1: Foundations and Face Extraction
+**Input (image/video) → Frame sampling → Face detection → Face cropping → Preprocessing → Pre-trained classifier → Score aggregation → Real/Fake verdict + confidence**
 
-**1. Environment setup**
-- Python and Google Colab, with OpenCV, PyTorch, NumPy and MediaPipe.
-- Project structure: `notebooks/`, `src/`, `data/sample/`, `outputs/`.
+Each stage is a separate module in `src/` (`image_utils.py`, `video_utils.py`, `face_utils.py`) so it can be tested and replaced independently.
 
-**2. Image processing (OpenCV)**
-- Load an image and display it with its dimensions (height, width, channels).
-- Convert between BGR and RGB, since OpenCV loads BGR while MediaPipe and matplotlib expect RGB.
-- Resize and crop images.
-- Convert an image to a PyTorch tensor (HWC → CHW, scaled to 0-1) to understand how images are represented as tensors.
+### 3. Stage-by-Stage Design
 
-**3. Video processing (OpenCV)**
-- Load a sample video with `cv2.VideoCapture` and read its FPS.
-- Extract frames at a fixed interval (one frame per second) and display selected frames.
-- Save the extracted frames in a separate directory.
+**3.1 Image fundamentals (OpenCV, NumPy, PyTorch)**
+- Images are loaded as NumPy arrays of shape `(H, W, 3)` in **BGR** order, and converted to RGB before use with MediaPipe, matplotlib or any model.
+- Resizing and cropping are done with array slicing and `cv2.resize`.
+- For model input, an image is converted to a tensor: `HWC → CHW`, `uint8 → float32`, scaled to `[0, 1]`, then normalised with the mean/std the chosen pre-trained model expects.
 
-**4. Face detection and cropping (MediaPipe)**
-- Detect faces in each extracted frame.
-- Convert MediaPipe's relative bounding boxes to pixel coordinates and draw them on the frame.
-- Crop each face with a small margin and save it separately.
-- Handle edge cases: no face detected (skip the frame), multiple faces, and faces near the frame edge.
-- Test on multiple images and videos.
+**3.2 Frame extraction from video (OpenCV)**
+- The video is opened with `cv2.VideoCapture`, and FPS and total frame count are read from its metadata.
+- Frames are sampled at a fixed interval of `step = round(fps × interval_seconds)` (default: 1 frame per second). This gives temporal coverage without storing near-identical consecutive frames.
+- Frames are saved as `video_name_frame_0001.jpg` in a separate output directory, so every face crop can be traced back to its source frame.
+- Corrupt or unreadable frames are skipped and logged instead of crashing the run.
 
-**Expected output:** a working pipeline that turns an input video into saved face images.
+**3.3 Face detection (MediaPipe Face Detection)**
+- MediaPipe's lightweight BlazeFace-based detector is used because it is fast and runs on a CPU, which suits Colab and a later deployed demo.
+- A minimum detection confidence (starting at 0.5) is tuned on sample data to balance missed faces against false detections.
+- Bounding boxes come back as relative coordinates. They are converted to pixel coordinates and **clamped to the frame boundaries**, and boxes are drawn on a copy of the frame for visual verification.
+- Behaviour on edge cases:
+  - **No face detected:** the frame is skipped and logged, and the pipeline continues.
+  - **Multiple faces:** every face is cropped and saved with an index.
+  - **Face at the frame edge:** the box is clamped, so cropping never goes out of bounds.
+- MTCNN is kept as a fallback or comparison detector if MediaPipe misses faces on difficult inputs.
 
-### Concepts Studied
-- Images as pixel arrays and tensors.
-- CNNs: learned filters that extract features for image classification.
-- Vision Transformers: split an image into patches and use attention across them.
-- Pre-trained models: reuse features learned on large datasets instead of training from scratch.
+**3.4 Face cropping and standardisation**
+- Each face box is expanded by a margin (starting at about 20-30%), because manipulation artifacts often appear along the face boundary, hairline and jaw.
+- Crops are saved in a consistent format and later resized to the classifier's input size (for example 224×224) with the same normalisation used during that model's pre-training.
 
-### Upcoming Weeks (Plan)
-- **Week 2:** run a pre-trained HuggingFace deepfake classifier on cropped faces and build a Streamlit image demo.
-- **Week 3:** extend to video by sampling N frames, aggregating scores over time, and evaluating on a small benchmark with a confusion matrix.
-- **Week 4:** deploy the app to HuggingFace Spaces or Streamlit Cloud and record a demo.
+**3.5 Classification with a pre-trained model (Weeks 2-3)**
+- Transfer learning is used instead of training from scratch, because a pre-trained CNN or Vision Transformer already encodes general visual features and the available data is small.
+- An open-source deepfake classifier from HuggingFace is run on the cropped faces and returns Real/Fake probabilities.
+- If time permits, a second model (CNN vs ViT) is compared, or the last layers are fine-tuned.
 
-### Tech Stack
-Python, OpenCV, MediaPipe, PyTorch, NumPy, HuggingFace Transformers, Streamlit
+**3.6 Video-level aggregation (Week 3)**
+- Per-frame scores are combined into one video-level prediction. Mean, max and top-k mean are compared, since a manipulation may appear in only some frames.
+
+### 4. Evaluation Plan
+- **Datasets:** small public subsets such as FaceForensics++ samples, Celeb-DF and Kaggle deepfake datasets.
+- **Metrics:** accuracy, precision, recall, F1, ROC-AUC and a confusion matrix. False positives (real flagged as fake) get particular attention.
+- **Leakage control:** train/test splits are made **by video, not by frame**, so frames of the same video never appear in both sets.
+- **Week 1 checks:** the face-extraction stage is tested on at least one video with a clear face, one with multiple faces, one with no face, and one with a face near the edge. Results are shown as screenshots of bounding boxes and saved crops.
+
+### 5. Known Challenges and Mitigation
+| Challenge | Mitigation |
+|---|---|
+| Low light, blur, small or profile faces cause missed detections | Tune the confidence threshold, try MTCNN, log missed frames |
+| Video compression hides or distorts manipulation artifacts | Evaluate on compressed samples and report the drop in accuracy |
+| Models can fail on manipulation types or datasets they have not seen | Test across datasets and report limitations honestly |
+| Colour-order bugs (BGR vs RGB) silently degrade results | Convert in one place and add a check in the utility function |
+
+### 6. Reproducibility and Engineering Practices
+- Clean structure: `notebooks/`, `src/`, `data/sample/`, `outputs/`.
+- Pinned dependencies in `requirements.txt`, with setup and run instructions in the README.
+- Commented, modular code, and meaningful commit messages as in the contribution guidelines.
+- No credentials or private datasets are committed.
+
+### 7. Timeline
+- **Week 1:** environment setup, image and video processing, frame extraction, face detection and cropping.
+- **Week 2:** pre-trained classifier on cropped faces and a Streamlit image demo.
+- **Week 3:** video analysis, score aggregation, model comparison and evaluation.
+- **Week 4:** deployment on HuggingFace Spaces or Streamlit Cloud, final README and demo video.
+
+### 8. Tech Stack
+Python, OpenCV, NumPy, PyTorch, MediaPipe, HuggingFace Transformers, Streamlit/Gradio, Google Colab, Git/GitHub
